@@ -116,6 +116,23 @@ function validateSeedFile(data: unknown): SeedFile {
   return data as SeedFile;
 }
 
+/**
+ * JSON 파일을 읽는다. 메모장 등이 붙이는 맨 앞 BOM(\uFEFF)은 제거하고,
+ * 문법 오류면 어느 파일이 틀렸는지 한국어로 알려 준다.
+ */
+function readSeedJson(file: string): unknown {
+  const text = readFileSync(file, "utf-8").replace(/^\uFEFF/, "");
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `시드 파일의 JSON 문법이 틀렸습니다: ${path.relative(process.cwd(), file)}\n` +
+        `  (쉼표·따옴표·괄호를 확인하세요. 원본 메시지: ${detail})`,
+    );
+  }
+}
+
 async function main() {
   // 실제 파일이 있으면 그것을, 없으면 샘플을 읽는다
   const realPath = path.resolve(process.cwd(), REAL_SEED_PATH);
@@ -125,7 +142,7 @@ async function main() {
     : realPath;
 
   // DB 연결 전에 파일부터 검증한다 (잘못된 파일이면 DB를 건드리지 않음)
-  const seed = validateSeedFile(JSON.parse(readFileSync(file, "utf-8")));
+  const seed = validateSeedFile(readSeedJson(file));
   console.log(
     `시드 원본: ${path.relative(process.cwd(), file)}${isSample ? " (샘플 — 검수 전 가안)" : ""}`,
   );
@@ -192,6 +209,30 @@ async function main() {
       await db.curriculumUnit.deleteMany({
         where: { examId: e.id, sortOrder: { gt: exam.units.length } },
       });
+    }
+
+    // JSON에서 빠진 옛 종목(예: 이름이 바뀐 종목) 정리 (06 문서 N-33).
+    // 종목을 지우면 회차·단원이 Cascade로 함께 지워지고 목표의 examId·examSessionId는 비워지므로,
+    // 종목에 직접 연결된 목표도, 그 종목의 회차에 연결된 목표도 없을 때만 삭제한다.
+    const seedExamNames = seed.exams.map((x) => x.name);
+    const removedExams = await db.exam.deleteMany({
+      where: {
+        name: { notIn: seedExamNames },
+        goals: { none: {} },
+        sessions: { every: { goals: { none: {} } } },
+      },
+    });
+    if (removedExams.count > 0) {
+      console.log(`JSON에 없는 옛 종목 ${removedExams.count}개 삭제`);
+    }
+    const keptExams = await db.exam.findMany({
+      where: { name: { notIn: seedExamNames } },
+      select: { name: true },
+    });
+    for (const k of keptExams) {
+      console.warn(
+        `JSON에 없지만 목표가 연결되어 남긴 종목: ${k.name} — 목표 삭제 후 다시 시드하면 정리된다`,
+      );
     }
 
     const [exams, sessions, units] = await Promise.all([
