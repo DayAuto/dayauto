@@ -212,6 +212,6 @@ model ProposalItem {
 
 ## 7. 시드
 
-- `prisma/seed.ts`가 `docs/prototype/seed/curriculum.sample.json`을 읽어 Exam·ExamSession·CurriculumUnit을 **upsert**(멱등)한다.
+- `prisma/seed.ts`가 `docs/prototype/seed/curriculum.json`(없으면 `curriculum.sample.json`)을 읽어 Exam·ExamSession·CurriculumUnit을 **upsert**(멱등)한다. JSON에서 빠진 회차는 목표가 연결되지 않은 것만 삭제한다 (06 문서 N-33).
 - JSON의 회차 날짜는 **가상 값**이다. 실제 회차 확인 후 JSON만 고치면 되도록 한다.
 - 팀이 LLM으로 생성·검수한 커리큘럼이 준비되면 같은 형식의 JSON으로 교체한다.
